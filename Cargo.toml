@@ -1,0 +1,28 @@
+[package]
+name = "user-services"
+version = "0.1.0"
+edition = "2024"
+description = "Fast overlay of your systemd user services and the keybinds that toggle them (Wayland layer-shell)"
+license = "MIT"
+repository = "https://github.com/gravesxe/user-services"
+keywords = ["systemd", "wayland", "hyprland", "overlay", "layer-shell"]
+categories = ["gui", "command-line-utilities"]
+
+[dependencies]
+dbus = { version = "0.9.12", default-features = false }
+memmap2 = "0.9.12"
+rustix = { version = "1.1.6", features = ["fs", "process"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+swash = "0.2.11"
+tiny-skia = { version = "0.12.0", default-features = false, features = ["std", "simd"] }
+wayland-client = "0.31.15"
+wayland-protocols = { version = "0.32.13", features = ["client", "staging", "unstable"] }
+wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
