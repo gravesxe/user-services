@@ -28,7 +28,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             title: "User services".into(),
-            footer: "Esc · click outside to close".into(),
+            footer: "Click toggles · right-click restarts · Esc closes".into(),
             units: Vec::new(),
             hints: HashMap::new(),
             extras: Vec::new(),
@@ -52,6 +52,12 @@ pub struct Extra {
     pub running_hint: String,
     #[serde(default)]
     pub stopped_hint: String,
+    /// Command (argv) run on a left click while stopped. Without `start` and `stop` the row is not clickable.
+    pub start: Option<Vec<String>>,
+    /// Command (argv) run on a left click while running.
+    pub stop: Option<Vec<String>>,
+    /// Command (argv) run on a right click. Unset: `stop`, then `start`.
+    pub restart: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]

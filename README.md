@@ -50,6 +50,11 @@ user-services [--overlay | --print | --list]
 
 States are `running`, `ran` (a oneshot that finished successfully), `stopped` and `failed`.
 
+Every row in the overlay is a button. Left-click it to toggle it (stop it if it's running, start it otherwise) and
+right-click it to restart it. The row's dot becomes a ring until systemd finishes the job, and each row ignores clicks
+for a second after the last one, so a double click can't undo itself. Rows keep their place while the overlay is open.
+Extras are clickable only when they have `start`/`stop` commands.
+
 Bind it in Hyprland (Lua config):
 
 ```lua
@@ -94,6 +99,9 @@ inputs = {
           comm = "gpu-screen-reco";
           runningHint = "SUPER+F10 off · SUPER+F8 save";
           stoppedHint = "SUPER+F9 on";
+          # Optional: make the row clickable (argv lists; restart defaults to stop, then start)
+          start = [ "replay-clips" "DP-1" ];
+          stop = [ "stop-replay-clips" ];
         }
       ];
     };
@@ -106,9 +114,9 @@ inputs = {
 | `units`        | every Home Manager user unit          | Full unit names to list.                                           |
 | `excludeUnits` | `[ ]`                                 | Units to leave out.                                                |
 | `hints`        | `{ }`                                 | Unit name to keybind text. Fails evaluation if the unit isn't listed. |
-| `extras`       | `[ ]`                                 | Pidfile-based entries (see above).                                 |
+| `extras`       | `[ ]`                                 | Pidfile-based entries (see above), clickable with `start`/`stop`.  |
 | `title`        | `"User services"`                     | Card heading.                                                      |
-| `footer`       | `"Esc · click outside to close"`      | Line under the list.                                               |
+| `footer`       | `"Click toggles · right-click restarts · Esc closes"` | Line under the list.                               |
 | `scheme`       | Caelestia's `scheme.json`, if present | Material You colours file.                                         |
 | `fonts`        | JetBrains Mono                        | `regular` and `semibold` font files.                               |
 

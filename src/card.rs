@@ -1,6 +1,7 @@
 //! The card: layout in logical pixels, then rendering at any scale into a BGRA buffer.
 //! Dimensions follow the original Qt Quick design: a ColumnLayout (spacing 6) centred in a card padded 28 × 24,
 //! radius 24 with a 1 px inner border; a 4-column grid (spacing 14 × 7) of dot, name, state and keybind hint.
+//! Each grid row is also a full-width button; its hover highlight is a separate surface, so hovering never repaints.
 
 use crate::{
     config::Config,
@@ -8,7 +9,7 @@ use crate::{
     text::{Canvas, Font, Rasteriser},
     theme::{Palette, Rgba},
 };
-use tiny_skia::{FillRule, Paint, PathBuilder, PixmapMut, Transform};
+use tiny_skia::{FillRule, Paint, PathBuilder, PixmapMut, Stroke, Transform};
 
 pub struct Fonts {
     pub regular: Font,
@@ -24,16 +25,42 @@ enum Item {
         text: String,
         colour: Rgba,
     },
+    /// A ring instead of a disc while the row's action is running.
     Dot {
         x: f32,
         y: f32,
         colour: Rgba,
+        ring: bool,
     },
+}
+
+/// Hit area of the rows: each spans the card's width (inset by [`BUTTON_INSET`]) and half the row spacing above and
+/// below, so adjacent buttons meet.
+pub struct Buttons {
+    pub x: f32,
+    pub width: f32,
+    pub height: f32,
+    /// Top of each row's button, in row order.
+    pub tops: Vec<f32>,
+}
+
+impl Buttons {
+    /// The row under card-local `(x, y)`.
+    pub fn hit(&self, x: f64, y: f64) -> Option<usize> {
+        let (x, y) = (x as f32, y as f32);
+        if x < self.x || x >= self.x + self.width {
+            return None;
+        }
+        self.tops
+            .iter()
+            .position(|&top| y >= top && y < top + self.height)
+    }
 }
 
 pub struct Card {
     pub width: u32,
     pub height: u32,
+    pub buttons: Buttons,
     items: Vec<Item>,
     fill: Rgba,
     border: Rgba,
@@ -47,9 +74,19 @@ const ROW_SPACING: f32 = 7.0;
 const HINT_MARGIN: f32 = 10.0;
 const DOT: f32 = 9.0;
 const RADIUS: f32 = 24.0;
+/// Button edge to card edge.
+pub const BUTTON_INSET: f32 = 12.0;
+pub const BUTTON_RADIUS: f32 = 10.0;
 
 impl Card {
-    pub fn layout(cfg: &Config, rows: &[Row], p: &Palette, fonts: &Fonts) -> Self {
+    /// `busy(i)`: row `i`'s action is still running.
+    pub fn layout(
+        cfg: &Config,
+        rows: &[Row],
+        p: &Palette,
+        fonts: &Fonts,
+        busy: impl Fn(usize) -> bool,
+    ) -> Self {
         let size = |semibold: bool, px: f32, text: &str| {
             let font = if semibold {
                 &fonts.semibold
@@ -105,6 +142,7 @@ impl Card {
         let col_h = title_h + SPACING + sub_h + 10.0 + SPACING + grid_h + SPACING + 12.0 + footer_h;
 
         let mut items = Vec::with_capacity(rows.len() * 4 + 3);
+        let mut tops = Vec::with_capacity(rows.len());
         let mut y = PAD_Y;
         let text = |semibold, px, x, y, text: &str, colour| Item::Text {
             semibold,
@@ -130,13 +168,15 @@ impl Card {
         ));
         y += sub_h + 10.0 + SPACING;
 
-        for r in rows {
+        for (i, r) in rows.iter().enumerate() {
             let centre = |h: f32| y + (row_h - h) / 2.0;
             let colour = state_colour(r.state);
+            tops.push(y - ROW_SPACING / 2.0);
             items.push(Item::Dot {
                 x: PAD_X + col[0],
                 y: centre(DOT),
                 colour,
+                ring: busy(i),
             });
             let name_colour = if r.state == State::Stopped {
                 p.on_surface_variant
@@ -184,9 +224,16 @@ impl Card {
             p.outline,
         ));
 
+        let width = (col_w + 2.0 * PAD_X) as u32;
         Self {
-            width: (col_w + 2.0 * PAD_X) as u32,
+            width,
             height: (col_h + 2.0 * PAD_Y) as u32,
+            buttons: Buttons {
+                x: BUTTON_INSET,
+                width: width as f32 - 2.0 * BUTTON_INSET,
+                height: row_h + ROW_SPACING,
+                tops,
+            },
             items,
             fill: p.surface_container,
             border: p.outline_variant,
@@ -222,9 +269,14 @@ impl Card {
                 t,
             );
             for item in &self.items {
-                if let Item::Dot { x, y, colour } = *item {
+                if let Item::Dot { x, y, colour, ring } = *item {
                     let r = DOT / 2.0;
-                    if let Some(path) = PathBuilder::from_circle(x + r, y + r, r) {
+                    if ring {
+                        const W: f32 = 1.5;
+                        if let Some(path) = PathBuilder::from_circle(x + r, y + r, r - W / 2.0) {
+                            stroke(&mut pixmap, path, colour, W, t);
+                        }
+                    } else if let Some(path) = PathBuilder::from_circle(x + r, y + r, r) {
                         fill(&mut pixmap, path, colour, t);
                     }
                 }
@@ -266,12 +318,44 @@ impl Card {
     }
 }
 
+/// A `w` × `h` rounded rectangle in `colour` (the button highlight), rendered into `data` at `scale`.
+pub fn render_highlight(data: &mut [u8], w: f32, h: f32, scale: f64, colour: Rgba) {
+    let (bw, bh) = highlight_size(w, h, scale);
+    let s = scale as f32;
+    let mut pixmap = PixmapMut::from_bytes(data, bw, bh).expect("highlight buffer size");
+    fill(
+        &mut pixmap,
+        rounded_rect(0.0, 0.0, w, h, BUTTON_RADIUS),
+        colour,
+        Transform::from_scale(s, s),
+    );
+}
+
+pub fn highlight_size(w: f32, h: f32, scale: f64) -> (u32, u32) {
+    (
+        (w as f64 * scale).ceil() as u32,
+        (h as f64 * scale).ceil() as u32,
+    )
+}
+
 /// tiny-skia works in RGBA; swapping red and blue makes its output BGRA, which is what wl_shm ARGB8888 expects.
-fn fill(pixmap: &mut PixmapMut, path: tiny_skia::Path, [r, g, b, a]: Rgba, t: Transform) {
+fn paint([r, g, b, a]: Rgba) -> Paint<'static> {
     let mut paint = Paint::default();
     paint.set_color_rgba8(b, g, r, a);
     paint.anti_alias = true;
-    pixmap.fill_path(&path, &paint, FillRule::Winding, t, None);
+    paint
+}
+
+fn fill(pixmap: &mut PixmapMut, path: tiny_skia::Path, colour: Rgba, t: Transform) {
+    pixmap.fill_path(&path, &paint(colour), FillRule::Winding, t, None);
+}
+
+fn stroke(pixmap: &mut PixmapMut, path: tiny_skia::Path, colour: Rgba, width: f32, t: Transform) {
+    let stroke = Stroke {
+        width,
+        ..Stroke::default()
+    };
+    pixmap.stroke_path(&path, &paint(colour), &stroke, t, None);
 }
 
 fn rounded_rect(x: f32, y: f32, w: f32, h: f32, r: f32) -> tiny_skia::Path {

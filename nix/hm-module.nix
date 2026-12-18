@@ -95,6 +95,29 @@ in
                   default = "";
                   description = "Keybinds shown while stopped.";
                 };
+                start = mkOption {
+                  type = types.nullOr (types.listOf types.str);
+                  default = null;
+                  example = [
+                    "replay-clips"
+                    "DP-1"
+                  ];
+                  description = ''
+                    Command (argv, no shell) run when the row is left-clicked while stopped. Without `start` and `stop`
+                    the row is not clickable.
+                  '';
+                };
+                stop = mkOption {
+                  type = types.nullOr (types.listOf types.str);
+                  default = null;
+                  example = [ "stop-replay-clips" ];
+                  description = "Command (argv, no shell) run when the row is left-clicked while running.";
+                };
+                restart = mkOption {
+                  type = types.nullOr (types.listOf types.str);
+                  default = null;
+                  description = "Command (argv, no shell) run on a right click. Null runs `stop`, then `start`.";
+                };
               };
             }
           );
@@ -110,8 +133,8 @@ in
 
         footer = mkOption {
           type = types.str;
-          default = "Esc · click outside to close";
-          example = "Esc · click outside · SUPER+F5 to close";
+          default = "Click toggles · right-click restarts · Esc closes";
+          example = "Click toggles · right-click restarts · Esc or SUPER+F5 closes";
           description = "Line under the list.";
         };
 
